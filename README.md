@@ -1,4 +1,7 @@
-# Imu
+<p align="center">
+  <img src="app/src-tauri/icons/128x128@2x.png" width="128" alt="Imu icon">
+</p>
+<h1 align="center">Imu</h1>
 
 Imu is a Windows app for reading manga and watching anime, TV shows and movies in one place.
 
@@ -191,4 +194,4 @@ cargo test --lib -- --ignored      # live tests (download modules, real torrent)
 - Upscaling models and ffmpeg: see [Optional modules](#optional-modules).
 - Built-in addons: Cinemeta and OpenSubtitles v3 by Stremio; Animes' season by victorgveloso.
 
-Imu's own code: all rights reserved (private repository).
+Imu's own code: all rights reserved. The source is published for reference; no licence is granted.
