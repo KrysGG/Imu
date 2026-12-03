@@ -1,0 +1,22 @@
+# Installers and build output
+*.exe
+/app/build/
+/app/.svelte-kit/
+/app/node_modules/
+/app/src-tauri/target/
+
+# The Suwayomi server jar is downloaded by tools/get-server.ps1 (too big for git)
+/server/*.jar
+
+# Machine-specific build settings (see "Build output location" in README.md)
+/app/src-tauri/.cargo/config.toml
+
+# Personal data and local scratch files, never committed
+/suwayomi-data*/
+/upscale-compare*.png
+*.tachibk
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

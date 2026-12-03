@@ -1,0 +1,43 @@
+[package]
+name = "imu"
+version = "0.1.0"
+description = "Imu: manga, anime, TV shows and movies for Windows"
+authors = ["KrysGG"]
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "imu_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tiny_http = "0.12"
+ureq = "2"
+flate2 = "1"
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls", "disable-upload"] }
+tokio = { version = "1", features = ["io-util", "time"] }
+serde = { version = "1.0.229", features = ["derive"] }
+getrandom = "0.3"
+sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+
+# Hashing (module checks) is unbearably slow unoptimised; dev builds optimise just this crate.
+[profile.dev.package.sha2]
+opt-level = 3
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
