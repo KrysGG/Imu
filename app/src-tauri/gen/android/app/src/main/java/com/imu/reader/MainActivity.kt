@@ -9,11 +9,13 @@ import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import com.imu.reader.manga.MangaServer
+import com.imu.reader.video.NativeVideo
 import kotlin.concurrent.thread
 
 class MainActivity : TauriActivity() {
   private var web: WebView? = null
   @Volatile private var volumeKeys = false // set by the reader while it is open
+  private var video: NativeVideo? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -34,6 +36,7 @@ class MainActivity : TauriActivity() {
       }
     }, "ImuManga")
     web = webView
+    video = NativeVideo(this, webView).also { webView.addJavascriptInterface(it, "ImuVideo") }
 
     // Back steps back inside Imu (page, then Home) instead of closing it; at Home it leaves Imu
     // running in the background, like the home button. Added after Wry's, so it runs first.
@@ -44,6 +47,11 @@ class MainActivity : TauriActivity() {
         }
       }
     })
+  }
+
+  override fun onStop() {
+    super.onStop()
+    video?.onStop()
   }
 
   /** In the reader, volume down/up turn the page (or scroll the strip) instead of the volume. */

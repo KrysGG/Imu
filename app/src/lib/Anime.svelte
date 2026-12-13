@@ -43,7 +43,10 @@
     (current?.search && current) ||
       searchable.find((c) => c.addon === current?.addon && c.type === current?.type) ||
       searchable.find((c) => c.addon === current?.addon) ||
-      searchable[0],
+      searchable[0] ||
+      // No anime addon can search (Animes' season can't): Cinemeta's series search finds anime too,
+      // with the IMDb ids stream addons expect.
+      (!tv && catalogs().find((c) => c.search && c.type === "series" && c.addon.manifest.id === CINEMETA)),
   );
 
   async function load(reset) {
@@ -254,6 +257,13 @@
   }
   .on .n { background: var(--accent); color: #fff; }
   select { max-width: 320px; }
+  /* Cover screen: tabs, then search and the catalog picker each across the full width. */
+  @media (max-width: 599px) {
+    .page-head form, .page-head select { flex-basis: 100%; max-width: none; }
+    .page-head input[type="search"] { width: 100%; }
+    .add { flex-wrap: wrap; }
+    .add button { flex-basis: 100%; }
+  }
 
   .add { display: flex; gap: 8px; padding: 0 var(--gutter) 8px; }
   .add input { flex: 1; }

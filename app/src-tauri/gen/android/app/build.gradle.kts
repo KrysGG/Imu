@@ -116,6 +116,10 @@ dependencies {
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // Video (video/NativeVideo.kt): the phone's decoders, Dolby included, every audio and subtitle track.
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

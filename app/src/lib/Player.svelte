@@ -5,6 +5,7 @@
   import { onDestroy, untrack } from "svelte";
   import { back, nav } from "./nav.svelte.js";
   import { android } from "./platform.js";
+  import { nativeVideo, attachNative } from "./native-video.js";
   import { settings, hdrSupport } from "./settings.svelte.js";
   import { streams, subtitles, progress, saveProgress, noteWatched } from "./stremio.js";
   import { parseSubs, cueAt, decode, langKey, langName } from "./subs.js";
@@ -229,8 +230,9 @@
   let nextEp = $derived(videos[idx + 1]);
   // Text subtitle tracks inside the video file (MKV releases usually carry them), read out by the
   // ffmpeg module. `embedded` is the track's place among the file's subtitle tracks (ffmpeg 0:s:n).
+  let nativeText = $state([]); // Android: subtitle tracks Media3 found in the file
   let embeddedSubs = $derived(
-    (probed?.subs ?? []).flatMap((s, i) =>
+    (nativeVideo ? nativeText : (probed?.subs ?? [])).flatMap((s, i) =>
       s.text ? [{ url: `embedded:${i}`, lang: s.lang, addon: s.title ? `In video · ${s.title}` : "In video", embedded: i }] : [],
     ),
   );
@@ -259,8 +261,12 @@
   const can = hdrSupport();
   const isHdr = (s) => HDR.test(lines(s).join(" "));
   const dvOnly = (s) => !isHdr(s) && DV.test(lines(s).join(" "));
+  // Android plays through Media3 and the phone's decoders: Dolby Digital / E-AC3 (Atmos) and HEVC
+  // are fine there; DTS and TrueHD usually have no decoder on a phone.
+  const NATIVE_BAD_AUDIO = /(^|[^a-z])(DTS(-HD)?|TrueHD)([^a-z]|$)/i;
   const risk = (s) => {
     const t = lines(s).join(" ");
+    if (nativeVideo) return (NATIVE_BAD_AUDIO.test(t) ? 2 : 0) + (dvOnly(s) ? 1 : 0);
     return (BAD_AUDIO.test(t) && !fixBase ? 2 : 0) + (BAD_VIDEO.test(t) && !can.hevc ? 1 : 0) + (dvOnly(s) ? 1 : 0);
   };
   // With an HDR screen (and the setting on) HDR streams come first among equally safe ones; without,
@@ -431,6 +437,12 @@
   // the resume jump) restarts the reading there; cues already read are kept.
   let subPoll = null;
   async function readEmbedded(s, mine) {
+    if (nativeVideo) {
+      // Media3 decodes the track; its current line is drawn like any other subtitle.
+      video.selectText(s.embedded);
+      subPoll = setInterval(() => mine === subPicks && (subText = video.nativeCue), 100);
+      return;
+    }
     let from = 0;
     let at = -1; // where the current reading started (seconds)
     let restarted = 0;
@@ -463,7 +475,7 @@
   }
   function stopEmbedded() {
     clearInterval(subPoll);
-    if (subPoll != null) invoke("sub_stop").catch(() => {});
+    if (subPoll != null) nativeVideo ? video?.selectText?.(-1) : invoke("sub_stop").catch(() => {});
     subPoll = null;
   }
 
@@ -496,6 +508,9 @@
     if (s) settings.subLang = langKey(s.lang);
     setSub(s);
   }
+
+  // Android: Media3 drives this element (native-video.js).
+  const mediaThree = (el) => (nativeVideo ? { destroy: attachNative(el) } : undefined);
 
   function detach() {
     checkAt = null;
@@ -545,7 +560,7 @@
     saved = 0;
     if (menu === "streams") menu = null;
     if (s.infoHash && !s.url) return startTorrent(s, mine);
-    if (isHls(s) && Hls.isSupported()) {
+    if (isHls(s) && Hls.isSupported() && !nativeVideo) {
       hls = new Hls();
       hls.on(Hls.Events.ERROR, (_, d) => d.fatal && fail());
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, readAudio);
@@ -814,6 +829,8 @@
     onwaiting={() => (waiting = true)}
     onplaying={() => (waiting = false)}
     onerror={() => !hls && fail()}
+    onnativetracks={() => ((nativeText = video.nativeText), readAudio())}
+    use:mediaThree
   ></video>
   <canvas bind:this={canvas} class="up" class:show={settings.upscale && upShown && !comparing}></canvas>
 
@@ -1085,7 +1102,7 @@
                 <span class="from">{s.addon}{#if isHdr(s)}<span class="hdr">HDR</span>{:else if dvOnly(s)}<span class="hdr">DV</span>{/if}</span>
                 {#each lines(s) as l}<span>{l}</span>{/each}
                 {#if !playable(s)}<span class="why">{why(s)}</span>
-                {:else if risk(s) >= 2}<span class="why">Dolby / DTS audio · may have no sound{android ? "" : " (install Audio fix in Settings → Modules)"}</span>
+                {:else if risk(s) >= 2}<span class="why">{nativeVideo ? "DTS / TrueHD audio · may have no sound" : "Dolby / DTS audio · may have no sound (install Audio fix in Settings → Modules)"}</span>
                 {:else if dvOnly(s)}<span class="why">Dolby Vision only · colours may be wrong</span>
                 {:else if risk(s)}<span class="why">HEVC video · may not play</span>{/if}
               </button>

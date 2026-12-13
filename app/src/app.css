@@ -142,3 +142,11 @@ h2 { font-size: 15px; font-weight: 600; margin: 0; }
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Android video: Media3 draws the picture behind the WebView (native-video.js), so the player and
+   everything under it is see-through, and whatever sits beneath the player is hidden. */
+html.native-video, html.native-video body, html.native-video .app, html.native-video main,
+html.native-video .layer:has(.player), html.native-video .player, html.native-video .player video {
+  background: transparent !important;
+}
+html.native-video main > :not(:has(.player)) { visibility: hidden; }
