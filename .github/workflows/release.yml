@@ -1,0 +1,90 @@
+# Every push to main builds a signed Android APK and publishes it as a GitHub release.
+# The app checks the latest release on launch (src/lib/update.js) and offers the download.
+#
+# Version: major.minor from tauri.conf.json, patch = this workflow's run number (always rising,
+# so Android accepts each APK as an update). Signing secrets (see docs/ANDROID.md):
+#   IMU_KEYSTORE_B64       the release keystore, base64
+#   IMU_KEYSTORE_PASSWORD  its store and key password
+#   IMU_KEY_ALIAS          the key's alias
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.0" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Version
+        id: version
+        working-directory: app/src-tauri
+        run: |
+          v=$(node -e '
+            const fs = require("fs"), c = JSON.parse(fs.readFileSync("tauri.conf.json"));
+            const [maj, min] = c.version.split(".");
+            c.version = `${maj}.${min}.${process.env.GITHUB_RUN_NUMBER}`;
+            fs.writeFileSync("tauri.conf.json", JSON.stringify(c, null, 2));
+            console.log(c.version);')
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Keystore
+        run: |
+          echo "${{ secrets.IMU_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/imu-release.jks"
+          echo "IMU_KEYSTORE=$RUNNER_TEMP/imu-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: app
+        env:
+          IMU_KEYSTORE_PASSWORD: ${{ secrets.IMU_KEYSTORE_PASSWORD }}
+          IMU_KEY_ALIAS: ${{ secrets.IMU_KEY_ALIAS }}
+        run: |
+          npm ci
+          npx tauri android build --apk --target aarch64
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
+            "$RUNNER_TEMP/Imu-${{ steps.version.outputs.v }}.apk"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --format=%B > "$RUNNER_TEMP/notes.md"
+          gh release create "v${{ steps.version.outputs.v }}" "$RUNNER_TEMP/Imu-${{ steps.version.outputs.v }}.apk" \
+            --title "Imu ${{ steps.version.outputs.v }}" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"

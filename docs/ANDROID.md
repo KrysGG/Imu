@@ -93,3 +93,17 @@ npx tauri android build --debug --apk --target aarch64
 ```
 
 The APK lands in `app/src-tauri/gen/android/app/build/outputs/apk/`.
+
+## Releases and updates
+
+Every push to `main` runs `.github/workflows/release.yml`: it builds a signed release APK and
+publishes it as GitHub release `v<major>.<minor>.<run number>`. On launch the app asks GitHub for
+the latest release (`app/src/lib/update.js`); when it is newer, a banner offers the download and
+Android installs it over the old version, keeping the library.
+
+- Signing: release builds read the key from `~/.imu/keystore.properties` locally, or from the
+  `IMU_KEYSTORE*` environment variables in CI (repo secrets `IMU_KEYSTORE_B64`,
+  `IMU_KEYSTORE_PASSWORD`, `IMU_KEY_ALIAS`). Neither the key nor its password is in the repo.
+- Android only installs an update signed with the same key as the installed app: keep the
+  keystore backed up. A new key means uninstalling, which wipes the app's data.
+- Local release build: `npx tauri android build --apk --target aarch64` (no `--debug`).

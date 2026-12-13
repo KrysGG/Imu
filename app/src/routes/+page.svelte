@@ -17,6 +17,7 @@
   import Player from "$lib/Player.svelte";
   import { settings } from "$lib/settings.svelte.js";
   import { android } from "$lib/platform.js";
+  import { checkUpdate } from "$lib/update.js";
 
   // Null outside the native window (e.g. the UI opened in a plain browser for testing).
   const win = window.__TAURI_INTERNALS__ ? getCurrentWindow() : null;
@@ -82,6 +83,10 @@
     // In fullscreen, Escape only leaves fullscreen.
     if (e.key === "Escape" && nav.stack.length && !document.fullscreenElement && document.activeElement?.tagName !== "INPUT") back();
   }
+  // Android: a newer APK on GitHub? Offer it once per launch.
+  let update = $state(null);
+  if (android) checkUpdate().then((u) => (update = u));
+
   // Android back button (MainActivity): close the top page, else the tab before; false lets it leave.
   if (android)
     window.imuBack = () => {
@@ -103,6 +108,13 @@
 <svelte:window onkeydown={onKey} onmouseup={onMouse} oncontextmenu={onMenu} />
 
 <div class="app" class:android>
+  {#if update}
+    <div class="update" role="status">
+      <span>Imu {update.version} is available.</span>
+      <button class="primary" onclick={() => (window.ImuManga.openUrl(update.url), (update = null))}>Download</button>
+      <button class="ghost" onclick={() => (update = null)} aria-label="Dismiss">✕</button>
+    </div>
+  {/if}
   {#if !android}
   <header class="titlebar" data-tauri-drag-region>
     {#if ready}
@@ -200,6 +212,13 @@
 </div>
 
 <style>
+  .update {
+    position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.4); white-space: nowrap;
+  }
   .app { display: flex; flex-direction: column; height: 100vh; }
   /* No title bar on Android: keep clear of the status bar, cutout and gesture bar. */
   .app.android {

@@ -15,8 +15,26 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Release signing: CI passes the key in IMU_KEYSTORE* variables; locally it is read from
+// ~/.imu/keystore.properties. Neither is in the repo. Without either, release builds are unsigned.
+val signing = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".imu/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+    System.getenv("IMU_KEYSTORE")?.let { setProperty("storeFile", it) }
+    System.getenv("IMU_KEYSTORE_PASSWORD")?.let { setProperty("storePassword", it); setProperty("keyPassword", it) }
+    System.getenv("IMU_KEY_ALIAS")?.let { setProperty("keyAlias", it) }
+}
+
 android {
     compileSdk = 37
+    signingConfigs {
+        if (signing.getProperty("storeFile") != null) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     namespace = "com.imu.reader"
     defaultConfig {
         // The UI talks to Imu's own servers on 127.0.0.1 over plain HTTP (manga backend, torrents).
@@ -41,8 +59,12 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+            // No R8: Mihon extensions are loaded at runtime and use Injekt's generic type tokens,
+            // which shrinking breaks (release crashed on launch: "TypeReference constructed without
+            // actual type information"). ponytail: off entirely; tuned keep rules could shrink later.
             optimization {
-               enable = true
+               enable = false
             }
             proguardFiles(
                 *fileTree(".") {

@@ -138,6 +138,9 @@ class MangaServer private constructor(app: Application) : NanoHTTPD("127.0.0.1",
                 val m = manga(int(0))
                 m.inLibrary = a[1].jsonPrimitive.boolean
                 if (m.inLibrary) m.inLibraryAt = System.currentTimeMillis()
+                // Removing also drops it from reading history, or Recent would keep showing it.
+                // Page positions (lastPageRead) stay.
+                else chapters.filter { it.manga == m.id }.forEach { it.lastReadAt = 0 }
                 JsonNull
             }
             "pages" -> pages(int(0)).indices.let { r -> JsonArray(r.map { kotlinx.serialization.json.JsonPrimitive("$base/page/${int(0)}/$it?t=$token") }) }

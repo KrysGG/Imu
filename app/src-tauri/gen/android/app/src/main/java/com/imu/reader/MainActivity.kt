@@ -1,5 +1,7 @@
 package com.imu.reader
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.webkit.JavascriptInterface
@@ -26,6 +28,10 @@ class MainActivity : TauriActivity() {
       @JavascriptInterface fun port() = MangaServer.get(app).listeningPort
       @JavascriptInterface fun token() = MangaServer.get(app).token
       @JavascriptInterface fun volumeKeys(on: Boolean) { volumeKeys = on }
+      // The update banner (update.js): hands the APK link to the browser, which downloads it.
+      @JavascriptInterface fun openUrl(url: String) {
+        if (url.startsWith("https://github.com/")) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+      }
     }, "ImuManga")
     web = webView
 
