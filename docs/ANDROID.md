@@ -38,9 +38,10 @@ it keeps its credit in the code and here.
   sidebar becomes a bottom tab bar and page headers wrap; bigger touch targets and always-visible
   hover controls on touch screens (phones, Tab S9 Ultra). Wide screens keep the desktop layout.
 - Reader: under 600dp one page with the page curl; 600dp and up (unfolded) a two-page spread,
-  re-laid out live when folding; wide pages stand alone; swipe or tap the edges to turn.
+  re-laid out live when folding; wide pages stand alone. The spread is drawn as one image; dragging
+  turns its outer page over at the spine like a book, the back showing the next spread's facing page.
 
-Left for later: curl animation on spreads, per-chapter spread shift, the cover-screen cover.
+Left for later: per-chapter spread shift, the cover-screen cover.
 
 ## Phase 2: video (Media3) + torrents
 
@@ -78,7 +79,7 @@ Left for later: curl animation on spreads, per-chapter spread shift, the cover-s
   history, tracking where supported, extension repos.
 - Chapter downloads (CBZ, as desktop's `downloadAsCbz`) with WorkManager, resumable.
 - Background library updates with WorkManager and a notification per new chapter batch.
-- Then: curl on spreads, spread shift, cover-on-cover-screen, Android 14 dual-screen.
+- Then: spread shift, cover-on-cover-screen, Android 14 dual-screen.
 
 ## Building
 

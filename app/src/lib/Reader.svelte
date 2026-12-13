@@ -29,23 +29,16 @@
   // As in Foldchiyomi (github.com/GarrettKK/Foldchiyomi, Apache-2.0): two pages when the reader is
   // at least 600dp wide (a foldable unfolded), one on anything narrower (its cover screen), decided
   // live so folding mid-chapter just re-lays out. A wide page (already a spread) stands alone.
-  // ponytail: spreads turn without the curl and pair from the current page (the slider re-pairs);
-  // curl spreads and a per-chapter shift come later (docs/ANDROID.md).
+  // Each spread is drawn into one image; between two spreads the outer page turns over at the
+  // spine like a book (curl.js). A lone wide page turns as one sheet.
   let readerW = $state(0);
   let spread = $derived(android && mode === "curl" && readerW >= 600);
-  let wide = $state({}); // page url -> wider than tall, once loaded
+  const wide = {}; // page url -> wider than tall, once its bitmap loads
   const alone = (i) => !!wide[pages[i]];
-  let shown = $derived(
-    !pages.length ? [] : idx + 1 < pages.length && !alone(idx) && !alone(idx + 1) ? [idx, idx + 1] : [idx],
-  );
-  const measure = (e) => (wide[e.currentTarget.src] = e.currentTarget.naturalWidth > e.currentTarget.naturalHeight);
-  let swipe = null;
-  function spreadUp(e) {
-    const dx = swipe == null ? 0 : e.clientX - swipe;
-    swipe = null;
-    if (Math.abs(dx) < 40) return click(e);
-    (dx < 0) !== rtl ? next() : prev();
-  }
+  /** Pages in the view starting at i: two when both are loaded, upright and spread mode is on. */
+  const span = (i) => (spread && i + 1 < pages.length && pages[i + 1] in wide && !alone(i) && !alone(i + 1) ? 2 : 1);
+  const after = (i) => i + span(i);
+  const before = (i) => (spread && i >= 2 && pages[i - 2] in wide && !alone(i - 1) && !alone(i - 2) ? i - 2 : i - 1);
 
   let chIndex = $derived(chapters.findIndex((c) => c.id === chId));
   let chapter = $derived(chapters[chIndex]);
@@ -68,7 +61,8 @@
         u,
         fetch(u)
           .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-          .then((b) => createImageBitmap(b)),
+          .then((b) => createImageBitmap(b))
+          .then((bm) => ((wide[u] = bm.width > bm.height), bm)),
       );
     }
     return bitmaps.get(u);
@@ -77,12 +71,19 @@
   function texture(i) {
     if (i < 0 || i >= pages.length) return null;
     const have = textures.get(i);
-    if (have || !renderer) return have ?? null;
+    if (have && have.n !== span(i)) {
+      renderer?.release(have); // the pairing changed once the next page loaded
+      textures.delete(i);
+    } else if (have || !renderer) return have ?? null;
     const my = gen;
-    bitmap(i)?.then(
-      (bm) => {
+    const both = spread && i + 1 < pages.length ? [bitmap(i), bitmap(i + 1)] : [bitmap(i)];
+    Promise.all(both).then(
+      (bms) => {
         if (my !== gen || !renderer || textures.has(i)) return;
-        textures.set(i, renderer.upload(bm));
+        const n = span(i);
+        if (n === 1) return textures.set(i, { ...renderer.upload(bms[0]), n }), draw();
+        const { img, spine } = pair(...(rtl ? [bms[1], bms[0]] : bms));
+        textures.set(i, { ...renderer.upload(img), n, spine });
         draw();
       },
       (e) => {
@@ -93,17 +94,29 @@
     return null;
   }
 
-  // Limit: keeps 2 behind / 4 ahead; widen if fast readers outrun the source.
+  /** Two pages side by side at one height, left to right as seen; spine: where they meet (0..1). */
+  function pair(a, b) {
+    const h = Math.max(a.height, b.height);
+    const wa = Math.round((a.width * h) / a.height);
+    const wb = Math.round((b.width * h) / b.height);
+    const c = new OffscreenCanvas(wa + wb, h);
+    const x = c.getContext("2d");
+    x.drawImage(a, 0, 0, wa, h);
+    x.drawImage(b, wa, 0, wb, h);
+    return { img: c, spine: wa / (wa + wb) };
+  }
+
+  // Limit: keeps 3 behind / 6 ahead (two spreads); widen if fast readers outrun the source.
   function evict() {
     for (const [i, t] of textures) {
-      if (i < idx - 2 || i > idx + 4) {
+      if (i < idx - 3 || i > idx + 6) {
         renderer?.release(t);
         textures.delete(i);
       }
     }
     for (const [u, p] of bitmaps) {
       const i = pages.indexOf(u);
-      if (i < idx - 2 || i > idx + 4) {
+      if (i < idx - 3 || i > idx + 6) {
         p.then((b) => b.close(), () => {});
         bitmaps.delete(u);
       }
@@ -127,13 +140,12 @@
     if (!renderer || mode !== "curl" || !pages.length) return;
     evict();
     if (turn) {
-      const a = turn.fwd ? idx : idx - 1;
-      renderer.draw(texture(a), texture(a + 1), turn.t, rtl, turn.g);
+      renderer.draw(texture(turn.a), texture(turn.b), turn.t, rtl, turn.g);
     } else {
       renderer.draw(texture(idx), null, 0, rtl, { auto: true });
     }
     curReady = textures.has(idx);
-    for (const i of [idx + 1, idx + 2, idx + 3, idx - 1]) texture(i); // preload
+    for (const i of [after(idx), after(after(idx)), before(idx)]) texture(i); // preload
   }
 
   function animate(to, ms, ease, done) {
@@ -152,7 +164,7 @@
   }
 
   function finish(completed) {
-    if (completed) idx += turn.fwd ? 1 : -1;
+    if (completed) idx = turn.fwd ? turn.b : turn.a;
     turn = null;
     draw();
   }
@@ -166,14 +178,16 @@
 
   function next() {
     if (mode === "webtoon") return strip?.scrollBy({ top: strip.clientHeight * 0.85, behavior: "smooth" });
-    if (spread) return idx + shown.length > pages.length - 1 ? nextChapter() : (idx += shown.length);
     settle();
-    if (idx >= pages.length - 1) return nextChapter();
+    if (after(idx) > pages.length - 1) return nextChapter();
     autoTurn(true);
   }
 
+  /** The view turning away (a) and the one under it (b), both by first page. */
+  const ends = (fwd) => (fwd ? { a: idx, b: after(idx) } : { a: before(idx), b: idx });
+
   function autoTurn(fwd) {
-    turn = { fwd, t: fwd ? 0 : 1, g: { auto: true } };
+    turn = { ...ends(fwd), fwd, t: fwd ? 0 : 1, g: { auto: true } };
     const ms = TURN_MS[settings.turnSpeed] ?? TURN_MS.normal;
     if (!ms) return finish(true);
     animate(fwd ? 1 : 0, ms, easeInOut, () => finish(true));
@@ -181,7 +195,6 @@
 
   function prev() {
     if (mode === "webtoon") return strip?.scrollBy({ top: -strip.clientHeight * 0.85, behavior: "smooth" });
-    if (spread) return idx <= 0 ? prevChapter() : (idx -= idx >= 2 && !alone(idx - 1) && !alone(idx - 2) ? 2 : 1);
     settle();
     if (idx <= 0) return prevChapter();
     autoTurn(false);
@@ -215,12 +228,13 @@
     if (drag.last) drag.v = (cdx - drag.last.x) / Math.max(1, now - drag.last.t);
     drag.last = { x: cdx, t: now };
     const fwd = cdx < 0;
-    if (fwd ? idx >= pages.length - 1 : idx <= 0) {
+    if (fwd ? after(idx) > pages.length - 1 : idx <= 0) {
       turn = null;
       return draw();
     }
     const f = Math.min(1, Math.abs(cdx) / r.width);
     turn = {
+      ...(turn?.fwd === fwd ? { a: turn.a, b: turn.b } : ends(fwd)),
       fwd,
       t: fwd ? f : 1 - f,
       g: { held: true, grabY: (drag.y0 - r.top) / r.height, fingerDy: (e.clientY - drag.y0) / r.height },
@@ -356,6 +370,8 @@
 
   function setRtl(v) {
     settings.rtl = v;
+    for (const t of textures.values()) renderer?.release(t);
+    textures.clear(); // spreads swap sides
     tick().then(draw);
   }
 
@@ -396,6 +412,38 @@
 
   // ---- long strip ----
   let strip = $state();
+  // Pinch zooms the strip in and out by changing its width (the same setting as in Settings),
+  // keeping the point between the fingers in place.
+  function pinch(node) {
+    let p = null;
+    const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e) => {
+      if (e.touches.length !== 2) return (p = null);
+      const img = node.querySelector("img");
+      p = { d: gap(e.touches), w: img?.clientWidth || settings.stripWidth };
+    };
+    const move = (e) => {
+      if (!p || e.touches.length !== 2) return;
+      e.preventDefault();
+      const w = Math.round(Math.min(node.clientWidth, Math.max(160, (p.w * gap(e.touches)) / p.d)));
+      const old = node.querySelector("img")?.clientWidth || w;
+      if (w === old) return;
+      const y = (e.touches[0].clientY + e.touches[1].clientY) / 2 - node.getBoundingClientRect().top;
+      const top = node.scrollTop;
+      settings.stripWidth = w;
+      tick().then(() => (node.scrollTop = (top + y) * (w / old) - y));
+    };
+    node.addEventListener("touchstart", start, { passive: true });
+    node.addEventListener("touchmove", move, { passive: false });
+    node.addEventListener("touchend", start, { passive: true });
+    return {
+      destroy() {
+        node.removeEventListener("touchstart", start);
+        node.removeEventListener("touchmove", move);
+        node.removeEventListener("touchend", start);
+      },
+    };
+  }
   function watch(node) {
     const io = new IntersectionObserver(
       (es) => {
@@ -421,21 +469,7 @@
 <svelte:window onkeydown={key} />
 
 <div class="reader" class:full class:android bind:clientWidth={readerW} style="background: {bg}; --strip-w: {settings.stripWidth}px">
-  {#if spread}
-    <div
-      class="spread"
-      class:one={shown.length === 1}
-      style="flex-direction: {rtl ? 'row-reverse' : 'row'}"
-      onpointerdown={(e) => (swipe = e.clientX)}
-      onpointerup={spreadUp}
-      onpointercancel={() => (swipe = null)}
-      role="presentation"
-    >
-      {#each shown as i (pages[i])}<img src={pages[i]} alt="Page {i + 1}" onload={measure} draggable="false" />{/each}
-      <!-- Loads (and measures) what comes next, so the next spread pairs right away. -->
-      {#each [idx + 2, idx + 3] as i (i)}{#if pages[i]}<img class="ahead" src={pages[i]} alt="" onload={measure} />{/if}{/each}
-    </div>
-  {:else if mode === "curl"}
+  {#if mode === "curl"}
     <canvas
       use:gl
       onpointerdown={down}
@@ -446,7 +480,7 @@
     ></canvas>
     {#if !loading && !curReady && !error}<div class="center"><div class="spinner"></div></div>{/if}
   {:else}
-    <div class="strip scroll" bind:this={strip}>
+    <div class="strip scroll" bind:this={strip} use:pinch>
       {#each pages as p, i (p)}
         <img
           src={p}
@@ -524,10 +558,6 @@
   .reader.full { top: 0; }
   /* No title bar there; keep the bars and page counter off the status and gesture bars. */
   .reader.android { top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); }
-  .spread { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; touch-action: none; }
-  .spread img { max-width: 50%; max-height: 100%; object-fit: contain; user-select: none; }
-  .spread.one img { max-width: 100%; }
-  .spread .ahead { display: none; }
   canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
 

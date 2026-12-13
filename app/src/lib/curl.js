@@ -1,6 +1,7 @@
 // Page curl ported from Foldchiyomi's TransitionCurl (webgpuviewer, MIT, (c) 2026 w):
 // the fold geometry below follows its curl() line for line, and the fragment shader is its WGSL
-// translated to GLSL ES 3.0 for WebGL2. Spreads (two-page leaves) are not ported yet.
+// translated to GLSL ES 3.0 for WebGL2. Book mode (two spreads): only the outer half turns, hinged
+// at the spine, and its back is the next spread's facing page.
 //
 // Canonical frame: the sheet is hinged on its left and turns leftward (left-to-right reading);
 // right-to-left mirrors x in and out. Page A is the earlier page, the one that turns away; page B
@@ -104,7 +105,7 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform vec4 u_sheet;  // the turning sheet, metric: hinge x, top, outer x, bottom
 uniform vec4 u_axis;   // a point on the roll's axis, and the unit normal into the lifted part
-uniform vec4 u_geom;   // roll radius, height over width, mirrored, unused
+uniform vec4 u_geom;   // roll radius, height over width, mirrored, book
 uniform vec4 u_state;  // turn progress, shadow strength, A drawn, B drawn
 uniform vec4 u_paper;  // paper, premultiplied
 uniform sampler2D tex_a;
@@ -116,6 +117,7 @@ const float PI = 3.14159265;
 const vec4 SHEET_BACK = vec4(0.98, 0.98, 0.969, 1.0);
 
 bool mirrored() { return u_geom.z > 0.5; }
+bool book() { return u_geom.w > 0.5; }
 vec2 tex_uv(vec2 m) { return vec2(mirrored() ? 1.0 - m.x : m.x, m.y / u_geom.y); }
 vec4 sample_a(vec2 m) { return u_state.z < 0.5 ? vec4(0.0) : textureLod(tex_a, tex_uv(m), 0.0); }
 vec4 sample_b(vec2 m) { return u_state.w < 0.5 ? vec4(0.0) : textureLod(tex_b, tex_uv(m), 0.0); }
@@ -131,9 +133,14 @@ bool in_sheet(vec2 p) { return sheet_distance(p) <= 0.0; }
 vec4 shade_over(vec4 c, float a) { return vec4(c.rgb * (1.0 - a), c.a + a * (1.0 - c.a)); }
 vec4 front_color(vec2 src) { return on_paper(sample_a(src)); }
 // A single page's back: its own print showing faintly through the paper.
-vec4 back_color(vec2 src) { return mix(on_paper(sample_a(src)), SHEET_BACK, 0.86); }
+// In a book, the back of the turning half is where it lands: B's page mirrored across the spine.
+vec4 back_color(vec2 src) {
+  if (book()) return on_paper(sample_b(vec2(2.0 * u_sheet.x - src.x, src.y)));
+  return mix(on_paper(sample_a(src)), SHEET_BACK, 0.86);
+}
 vec4 underlay(vec2 p) {
   if (in_sheet(p)) return sample_b(p);
+  if (book()) return sample_a(p); // the half that stays put, until the flap covers it
   return mix(sample_a(p), sample_b(p), u_state.x);
 }
 
@@ -277,7 +284,8 @@ export function createCurlRenderer(canvas, background = [0, 0, 0]) {
 
     /**
      * Draws one frame. a: the page turning away (or the page shown, when still); b: the page under
-     * it, or null. t: turn progress. mirror: right-to-left reading.
+     * it, or null. t: turn progress. mirror: right-to-left reading. When both are spreads
+     * ({ spine }: the spine's fraction across the image), only the outer half turns.
      */
     draw(a, b, t, mirror, gesture) {
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -288,13 +296,15 @@ export function createCurlRenderer(canvas, background = [0, 0, 0]) {
 
       const aspect = canvas.height / canvas.width;
       const r = mirror ? [1 - page.rect[2], page.rect[1], 1 - page.rect[0], page.rect[3]] : page.rect;
-      const sheet = { hinge: r[0], y1: r[1], x2: r[2], y2: r[3] };
+      const book = !!(a?.spine && b?.spine);
+      const spine = book ? a.rect[0] + a.spine * (a.rect[2] - a.rect[0]) : 0;
+      const sheet = { hinge: book ? (mirror ? 1 - spine : spine) : r[0], y1: r[1], x2: r[2], y2: r[3] };
       if (sheet.x2 - sheet.hinge <= 1e-4 || sheet.y2 - sheet.y1 <= 1e-4) return;
       const c = geometry(sheet, aspect, t, gesture);
 
       gl.uniform4f(loc.u_sheet, sheet.hinge, sheet.y1 * aspect, sheet.x2, sheet.y2 * aspect);
       gl.uniform4f(loc.u_axis, c.axisX, c.axisY, c.nx, c.ny);
-      gl.uniform4f(loc.u_geom, c.radius, aspect, mirror ? 1 : 0, 0);
+      gl.uniform4f(loc.u_geom, c.radius, aspect, mirror ? 1 : 0, book ? 1 : 0);
       gl.uniform4f(loc.u_state, t, c.lift, a ? 1 : 0, b ? 1 : 0);
       gl.uniform4f(loc.u_paper, ...PAPER);
       gl.activeTexture(gl.TEXTURE0);

@@ -235,8 +235,8 @@ Install anyway?`)) return;
             <input type="checkbox" class="switch" bind:checked={settings.pageNumber} />
           </label>
           <div class="row">
-            <div><b>Long strip width</b><span>{settings.stripWidth}px</span></div>
-            <input type="range" min="480" max="1600" step="20" bind:value={settings.stripWidth} />
+            <div><b>Long strip width</b><span>{settings.stripWidth}px{android ? " · or pinch the strip" : ""}</span></div>
+            <input type="range" min="160" max="1600" step="20" bind:value={settings.stripWidth} />
           </div>
         </div>
       </section>
