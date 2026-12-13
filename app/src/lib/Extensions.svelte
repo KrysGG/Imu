@@ -1,5 +1,5 @@
 <script>
-  import { api, url } from "./api.js";
+  import { api, url, sfw as filtered } from "./api.js";
   import { settings } from "./settings.svelte.js";
 
   let exts = $state(null);
@@ -25,8 +25,7 @@
   load();
 
   // Imu's local filter (src-tauri/src/sfw.rs) serves a repo's index minus its NSFW-rated extensions.
-  const SFW = "http://127.0.0.1:4568/sfw?url=";
-  const upstream = (u) => (u.startsWith(SFW) ? decodeURIComponent(u.slice(SFW.length)) : u);
+  const upstream = filtered.upstream;
   const disabled = (u) => settings.disabledRepos.some((r) => r.indexUrl === u);
 
   async function repoAction(indexUrl, fn) {
@@ -46,7 +45,7 @@
     e.preventDefault();
     let u = repo.trim();
     if (!u) return;
-    if (sfw && !u.startsWith(SFW)) u = SFW + encodeURIComponent(u);
+    if (sfw && !filtered.is(u)) u = filtered.wrap(u);
     repoAction(u, async () => {
       await api.addStore(u);
       settings.disabledRepos = settings.disabledRepos.filter((r) => r.indexUrl !== u);
@@ -57,7 +56,7 @@
   function toggleRepo(r) {
     repoAction(r.indexUrl, async () => {
       if (disabled(r.indexUrl)) {
-        await api.addStore(r.indexUrl);
+        await api.addStore(filtered.current(r.indexUrl)); // saved when the filter may have had another port
         settings.disabledRepos = settings.disabledRepos.filter((d) => d.indexUrl !== r.indexUrl);
       } else {
         await api.removeStore(r.indexUrl);
@@ -183,7 +182,7 @@
             <div class="info">
               <div class="name">
                 {(r.name || "Repository").replace(/ \(SFW\)$/, "")}
-                {#if r.indexUrl.startsWith(SFW)}<span class="tag new">SFW</span>{/if}
+                {#if filtered.is(r.indexUrl)}<span class="tag new">SFW</span>{/if}
                 {#if off}<span class="tag">disabled</span>{/if}
               </div>
               <div class="muted meta url">{upstream(r.indexUrl)}</div>
@@ -268,15 +267,16 @@
   .on .n { background: var(--accent); color: #fff; }
   .n.up { background: #2bb36a; color: #fff; }
 
-  .repo { display: flex; gap: 8px; padding: 0 28px 8px; }
+  .repo { display: flex; gap: 8px; padding: 0 var(--gutter) 8px; }
   .repo input { flex: 1; }
+  @media (max-width: 599px) { .repo { flex-wrap: wrap; } .repo input:not(.switch) { flex-basis: 100%; } .repo button { margin-left: auto; } }
   .sfw { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
   .url { word-break: break-all; }
   .ext.off { opacity: 0.6; }
   .tag { color: var(--dim); background: var(--chip); }
   .del:hover { color: var(--danger); }
-  .note { padding: 0 28px 28px; font-size: 12px; }
-  .list { display: flex; flex-direction: column; gap: 6px; padding: 8px 28px 28px; }
+  .note { padding: 0 var(--gutter) 28px; font-size: 12px; }
+  .list { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--gutter) 28px; }
   .ext {
     display: flex; align-items: center; gap: 14px;
     padding: 10px 14px; background: var(--panel);

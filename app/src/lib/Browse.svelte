@@ -31,7 +31,7 @@
 </div>
 
 <style>
-  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding: 4px 28px 28px; }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding: 4px var(--gutter) 28px; }
   .source {
     display: flex; align-items: center; gap: 14px;
     padding: 12px 14px; text-align: left;
@@ -39,6 +39,6 @@
   }
   .source:hover { border-color: var(--accent); }
   img { width: 36px; height: 36px; border-radius: 8px; }
-  .name { flex: 1; font-weight: 500; }
+  .name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lang { color: var(--faint); text-transform: uppercase; font-size: 12px; }
 </style>

@@ -5,6 +5,7 @@
   import { back } from "./nav.svelte.js";
   import { createCurlRenderer } from "./curl.js";
   import { settings, TURN_MS, READER_BG } from "./settings.svelte.js";
+  import { android } from "./platform.js";
 
   /** chapters: in reading order (oldest first). */
   let { manga, chapters, chapterId } = $props();
@@ -23,6 +24,28 @@
   let toast = $state("");
   let curReady = $state(false);
   let full = $state(false);
+
+  // ---- two-page spreads (Android) ----
+  // As in Foldchiyomi (github.com/GarrettKK/Foldchiyomi, Apache-2.0): two pages when the reader is
+  // at least 600dp wide (a foldable unfolded), one on anything narrower (its cover screen), decided
+  // live so folding mid-chapter just re-lays out. A wide page (already a spread) stands alone.
+  // ponytail: spreads turn without the curl and pair from the current page (the slider re-pairs);
+  // curl spreads and a per-chapter shift come later (docs/ANDROID.md).
+  let readerW = $state(0);
+  let spread = $derived(android && mode === "curl" && readerW >= 600);
+  let wide = $state({}); // page url -> wider than tall, once loaded
+  const alone = (i) => !!wide[pages[i]];
+  let shown = $derived(
+    !pages.length ? [] : idx + 1 < pages.length && !alone(idx) && !alone(idx + 1) ? [idx, idx + 1] : [idx],
+  );
+  const measure = (e) => (wide[e.currentTarget.src] = e.currentTarget.naturalWidth > e.currentTarget.naturalHeight);
+  let swipe = null;
+  function spreadUp(e) {
+    const dx = swipe == null ? 0 : e.clientX - swipe;
+    swipe = null;
+    if (Math.abs(dx) < 40) return click(e);
+    (dx < 0) !== rtl ? next() : prev();
+  }
 
   let chIndex = $derived(chapters.findIndex((c) => c.id === chId));
   let chapter = $derived(chapters[chIndex]);
@@ -143,6 +166,7 @@
 
   function next() {
     if (mode === "webtoon") return strip?.scrollBy({ top: strip.clientHeight * 0.85, behavior: "smooth" });
+    if (spread) return idx + shown.length > pages.length - 1 ? nextChapter() : (idx += shown.length);
     settle();
     if (idx >= pages.length - 1) return nextChapter();
     autoTurn(true);
@@ -157,6 +181,7 @@
 
   function prev() {
     if (mode === "webtoon") return strip?.scrollBy({ top: -strip.clientHeight * 0.85, behavior: "smooth" });
+    if (spread) return idx <= 0 ? prevChapter() : (idx -= idx >= 2 && !alone(idx - 1) && !alone(idx - 2) ? 2 : 1);
     settle();
     if (idx <= 0) return prevChapter();
     autoTurn(false);
@@ -395,8 +420,22 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="reader" class:full style="background: {bg}; --strip-w: {settings.stripWidth}px">
-  {#if mode === "curl"}
+<div class="reader" class:full class:android bind:clientWidth={readerW} style="background: {bg}; --strip-w: {settings.stripWidth}px">
+  {#if spread}
+    <div
+      class="spread"
+      class:one={shown.length === 1}
+      style="flex-direction: {rtl ? 'row-reverse' : 'row'}"
+      onpointerdown={(e) => (swipe = e.clientX)}
+      onpointerup={spreadUp}
+      onpointercancel={() => (swipe = null)}
+      role="presentation"
+    >
+      {#each shown as i (pages[i])}<img src={pages[i]} alt="Page {i + 1}" onload={measure} draggable="false" />{/each}
+      <!-- Loads (and measures) what comes next, so the next spread pairs right away. -->
+      {#each [idx + 2, idx + 3] as i (i)}{#if pages[i]}<img class="ahead" src={pages[i]} alt="" onload={measure} />{/if}{/each}
+    </div>
+  {:else if mode === "curl"}
     <canvas
       use:gl
       onpointerdown={down}
@@ -483,6 +522,12 @@
     overflow: hidden;
   }
   .reader.full { top: 0; }
+  /* No title bar there; keep the bars and page counter off the status and gesture bars. */
+  .reader.android { top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); }
+  .spread { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; touch-action: none; }
+  .spread img { max-width: 50%; max-height: 100%; object-fit: contain; user-select: none; }
+  .spread.one img { max-width: 100%; }
+  .spread .ahead { display: none; }
   canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
 

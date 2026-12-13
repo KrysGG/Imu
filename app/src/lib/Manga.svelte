@@ -150,7 +150,7 @@
     opacity: var(--hero-opacity);
   }
   .backbtn { position: relative; margin: 14px 0 0 18px; }
-  .hero-inner { position: relative; display: flex; gap: 28px; padding: 14px 28px 28px; }
+  .hero-inner { position: relative; display: flex; gap: 28px; padding: 14px var(--gutter) 28px; }
   .cover {
     /* align-self: otherwise the row stretches it to the description's height, cropping the art */
     width: 200px; flex: none; aspect-ratio: 2 / 3; align-self: flex-start;
@@ -166,7 +166,7 @@
   .genres span { font-size: 12px; padding: 2px 10px; border-radius: 20px; background: var(--chip); }
   .desc { color: color-mix(in srgb, var(--text) 82%, transparent); white-space: pre-line; max-width: 820px; margin: 6px 0 0; user-select: text; }
 
-  .chapters { padding: 20px 28px 40px; display: flex; flex-direction: column; gap: 2px; }
+  .chapters { padding: 20px var(--gutter) 40px; display: flex; flex-direction: column; gap: 2px; }
   .ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .sort {
     display: inline-flex; align-items: center; gap: 6px; flex: none;
@@ -189,4 +189,9 @@
   .progress { color: var(--accent); }
   .mark { opacity: 0; padding: 4px 10px; }
   .ch:hover .mark { opacity: 1; }
+  @media (hover: none) { .mark { opacity: 1; } }
+  /* Phone width: cover above the details, so the title gets the full width. */
+  @media (max-width: 599px) {
+    .hero-inner { flex-direction: column; gap: 16px; }
+  }
 </style>

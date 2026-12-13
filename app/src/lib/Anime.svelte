@@ -255,9 +255,9 @@
   .on .n { background: var(--accent); color: #fff; }
   select { max-width: 320px; }
 
-  .add { display: flex; gap: 8px; padding: 0 28px 8px; }
+  .add { display: flex; gap: 8px; padding: 0 var(--gutter) 8px; }
   .add input { flex: 1; }
-  .list { display: flex; flex-direction: column; gap: 6px; padding: 8px 28px 28px; }
+  .list { display: flex; flex-direction: column; gap: 6px; padding: 8px var(--gutter) 28px; }
   .row {
     display: flex; align-items: center; gap: 14px;
     padding: 10px 14px; background: var(--panel);
@@ -272,7 +272,7 @@
   .ver, .meta { font-size: 12px; }
   .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .del:hover { color: var(--danger); }
-  .for { padding: 0 28px; font-size: 13px; }
+  .for { padding: 0 var(--gutter); font-size: 13px; }
   .go { margin-top: 14px; }
   .cfg {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;

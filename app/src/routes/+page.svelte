@@ -16,6 +16,7 @@
   import Show from "$lib/Show.svelte";
   import Player from "$lib/Player.svelte";
   import { settings } from "$lib/settings.svelte.js";
+  import { android } from "$lib/platform.js";
 
   // Null outside the native window (e.g. the UI opened in a plain browser for testing).
   const win = window.__TAURI_INTERNALS__ ? getCurrentWindow() : null;
@@ -29,6 +30,7 @@
       try {
         await api.ping();
         ready = true;
+        api.fixStores().catch(() => {});
         if (settings.updateOnStart) api.updateLibrary().catch(() => {});
         return;
       } catch {
@@ -94,7 +96,8 @@
 
 <svelte:window onkeydown={onKey} onmouseup={onMouse} oncontextmenu={onMenu} />
 
-<div class="app">
+<div class="app" class:android>
+  {#if !android}
   <header class="titlebar" data-tauri-drag-region>
     {#if ready}
       <button
@@ -120,6 +123,7 @@
       </button>
     </div>
   </header>
+  {/if}
 
   {#if ready && !settings.setupDone}<Setup />{/if}
   {#if !ready}
@@ -129,7 +133,7 @@
       {#if slow}
         <p class="muted small">
           This is taking a while. The first launch sets up the server, which can take a minute.
-          If it never finishes, check that Java 21 is installed and on your PATH.
+          If it never finishes, restart Imu.
         </p>
       {/if}
     </div>
@@ -191,6 +195,11 @@
 
 <style>
   .app { display: flex; flex-direction: column; height: 100vh; }
+  /* No title bar on Android: keep clear of the status bar, cutout and gesture bar. */
+  .app.android {
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
 
   .titlebar {
     height: 36px;
@@ -242,6 +251,12 @@
   .tab svg { flex: none; }
   .sidebar.collapsed { width: 60px; }
   .sidebar.collapsed .label { opacity: 0; }
+  @media (min-width: 600px) and (max-width: 1099px) {
+    .app.android .sidebar { width: 64px; padding: 14px 8px; gap: 6px; }
+    /* Icon-only rail: square, centred buttons (the touch padding made tall pills). */
+    .app.android .sidebar .tab { width: 48px; height: 48px; padding: 0; justify-content: center; }
+    .app.android .sidebar .label { display: none; }
+  }
   /* Player open: out of the layout, parked off-screen; peeking slides it in as a frosted strip. */
   .sidebar.hidden {
     position: absolute; left: 0; top: 0; bottom: 0; z-index: 20;
@@ -272,5 +287,21 @@
   .side-toggle .chev.flip { transform: scaleX(-1); }
 
   main { flex: 1; position: relative; min-width: 0; }
+
+  /* Fingers need bigger targets than a mouse. */
+  @media (pointer: coarse) {
+    .tab { padding: 12px; }
+  }
+  /* Phone-width (a foldable's cover screen; desktop windows never get this narrow): the sidebar
+     becomes a bottom tab bar, icons only. Unfolded (600dp and up) keeps the sidebar. */
+  @media (max-width: 599px) {
+    .body { flex-direction: column-reverse; }
+    .sidebar, .sidebar.collapsed {
+      width: auto; flex-direction: row; padding: 4px;
+      border-right: 0; border-top: 1px solid var(--line);
+    }
+    .sidebar .grow, .sidebar .label { display: none; }
+    .tab { flex: 1; justify-content: center; }
+  }
   .layer { position: absolute; inset: 0; background: var(--bg); }
 </style>

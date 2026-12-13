@@ -5,6 +5,7 @@
   import Seg from "./Seg.svelte";
   import { LANGS } from "./subs.js";
   import { invoke } from "@tauri-apps/api/core";
+  import { android } from "./platform.js";
   import { MODULE, SMOOTH, checkGpu, moduleInstalled, supported as gpuOk } from "./upscale.js";
 
   const sections = [
@@ -13,8 +14,8 @@
     ["library", "Library"],
     ["reader", "Reader"],
     ["video", "Video"],
-    ["modules", "Modules"],
-    ["downloads", "Downloads"],
+    ...(android ? [] : [["modules", "Modules"]]), // upscaling + audio fix: desktop-only
+    ...(android ? [] : [["downloads", "Downloads"]]), // Android downloads: phase 4 (docs/ANDROID.md)
     ["data", "Data & storage"],
     ["about", "About"],
   ];
@@ -25,7 +26,8 @@
   let error = $state("");
   let note = $state("");
 
-  api.serverSettings().then(
+  // No manga server on Android yet (phase 3): its options just stay hidden.
+  if (!android) api.serverSettings().then(
     (d) => ((server = d.settings), (version = d.aboutServer.version)),
     (e) => (error = e.message),
   );
@@ -58,7 +60,7 @@
       id: "ffmpeg",
       name: "Audio fix (ffmpeg)",
       about:
-        "Gives sound to movies and shows whose audio Imu can't play on its own (Dolby Digital, Dolby Atmos, DTS, TrueHD). The picture is untouched; only the audio is converted, as it plays.",
+        "Gives sound to movies and shows whose audio Imu can't play on its own (Dolby Digital, Dolby Atmos, DTS, TrueHD). The picture is untouched; only the audio is converted, as it plays. Also shows subtitles that come inside the video file (common in MKV releases).",
       fine: "ffmpeg 9.1 by the FFmpeg project (Gyan's Windows build), GPL-3.0, downloaded from its official release and run as a separate program. 120 MB download, 110 MB on disk.",
       cpu: true,
     },
@@ -127,7 +129,7 @@ Install anyway?`)) return;
         <h2>Appearance</h2>
         <div class="card">
           <div class="row">
-            <div><b>Theme</b><span>System follows your Windows setting.</span></div>
+            <div><b>Theme</b><span>System follows your {android ? "phone's" : "Windows"} setting.</span></div>
             <Seg bind:value={settings.theme} options={[["system", "System"], ["dark", "Dark"], ["light", "Light"], ["amoled", "Pure black"]]} />
           </div>
           <div class="row">
@@ -221,7 +223,7 @@ Install anyway?`)) return;
             <Seg bind:value={settings.rtl} options={[[true, "Right to left"], [false, "Left to right"]]} />
           </div>
           <div class="row">
-            <div><b>Page turn speed</b><span>For clicks, keys and the mouse wheel.</span></div>
+            <div><b>Page turn speed</b><span>For {android ? "taps" : "clicks, keys and the mouse wheel"}.</span></div>
             <Seg bind:value={settings.turnSpeed} options={[["instant", "Instant"], ["fast", "Fast"], ["normal", "Normal"], ["slow", "Slow"]]} />
           </div>
           <div class="row">
@@ -268,7 +270,7 @@ Install anyway?`)) return;
             <div>
               <b>Prefer HDR streams</b>
               <span>
-                Screen: {hdr.screen ? "HDR on" : "HDR off (turn on \"Use HDR\" in Windows display settings)"} ·
+                Screen: {hdr.screen ? "HDR on" : android ? "HDR off" : "HDR off (turn on \"Use HDR\" in Windows display settings)"} ·
                 HEVC: {hdr.hevc ? "supported" : "not supported (install HEVC Video Extensions)"}.
                 {hdr.screen && hdr.hevc ? "HDR streams are picked first." : "Until both are on, SDR streams are picked first."}
               </span>
@@ -278,6 +280,7 @@ Install anyway?`)) return;
         </div>
       </section>
 
+      {#if !android}
       <section id="modules">
         <h2>Modules</h2>
         <div class="card">
@@ -315,7 +318,9 @@ Install anyway?`)) return;
           </div>
         </div>
       </section>
+      {/if}
 
+      {#if !android}
       <section id="downloads">
         <h2>Downloads</h2>
         <div class="card">
@@ -331,6 +336,7 @@ Install anyway?`)) return;
           {:else}<div class="row muted">Loading…</div>{/if}
         </div>
       </section>
+      {/if}
 
       <section id="data">
         <h2>Data & storage</h2>
@@ -365,9 +371,9 @@ Install anyway?`)) return;
         <h2>About</h2>
         <div class="card">
           <div class="row"><div><b>Imu</b><span>Version 0.1.0</span></div></div>
-          <div class="row"><div><b>Suwayomi server</b><span>{version || "…"}</span></div></div>
+          {#if !android}<div class="row"><div><b>Suwayomi server</b><span>{version || "…"}</span></div></div>{/if}
           <div class="row">
-            <div><span>Page curl from Foldchiyomi. Sources run on Suwayomi-Server.</span></div>
+            <div><span>Page curl and two-page spreads from Foldchiyomi. Sources run on {android ? "Mihon extensions, with Mihon's source API (Apache-2.0)" : "Suwayomi-Server"}.</span></div>
           </div>
         </div>
       </section>
@@ -383,8 +389,10 @@ Install anyway?`)) return;
   .toc h1 { padding: 0 12px 14px; }
   .toc button { text-align: left; color: var(--dim); }
   .toc button:hover { color: var(--text); }
+  /* Phone width: the title on top, no section menu, and a control that doesn't fit beside its
+     label goes under it (switches still fit beside). */
   .wrap > .scroll { flex: 1; }
-  .content { max-width: 820px; padding: 22px 28px 80px; }
+  .content { max-width: 820px; padding: 22px var(--gutter) 80px; }
   section { margin-bottom: 30px; scroll-margin-top: 20px; }
   section h2 { margin: 0 0 10px 4px; color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -415,5 +423,15 @@ Install anyway?`)) return;
   .toast {
     position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
     background: var(--raised); border: 1px solid var(--line); padding: 8px 18px; border-radius: 20px;
+  }
+  @media (max-width: 999px) {
+    .wrap { flex-direction: column; }
+    .toc { width: auto; padding: 18px 16px 0; }
+    .toc h1 { padding: 0; }
+    .toc button { display: none; }
+    .content { padding: 14px var(--gutter) 60px; }
+    .row { flex-wrap: wrap; gap: 12px; }
+    .row > div:first-child { flex: 1 1 220px; }
+    .swatches { flex-wrap: wrap; }
   }
 </style>

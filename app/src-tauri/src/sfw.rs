@@ -1,7 +1,7 @@
 //! Local SFW filter for extension repos.
 //!
 //! Suwayomi only fetches repo indexes over HTTP, so Imu serves
-//! `http://127.0.0.1:4568/sfw?url=<repo index.pb>`: it downloads the real index, drops every
+//! `http://127.0.0.1:4568/sfw?url=<repo index.pb>` (or a fallback port, see `lib.rs` `listen`): it downloads the real index, drops every
 //! extension the repo rates NSFW, and hands back the rest. The repo stays live (new extensions and
 //! updates still arrive) without the NSFW part. Only the protobuf index format is supported.
 
@@ -14,11 +14,7 @@ const EXTENSIONS: u32 = 101; // the extension list; each entry is field 1
 const RATING: u32 = 7; // per extension: 1 safe, 2 mixed, 3 nsfw
 const NSFW: u64 = 3;
 
-pub fn serve() {
-    let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
-        Ok(s) => s,
-        Err(e) => return eprintln!("sfw filter: cannot listen on {PORT}: {e}"),
-    };
+pub fn serve(server: tiny_http::Server) {
     for req in server.incoming_requests() {
         let res = match handle(req.url()) {
             Ok(body) => tiny_http::Response::from_data(body).with_header(

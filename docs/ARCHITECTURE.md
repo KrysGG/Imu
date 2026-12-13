@@ -21,13 +21,19 @@ Mihon/Tachiyomi extensions          modules (models, ffmpeg) · SFW proxy 4568
 | Port | What | Code |
 |---|---|---|
 | 1420 | Vite dev server (dev mode only) | `app/vite.config.js` |
-| 4567 | Suwayomi-Server (manga), started by Imu with `java -jar`, localhost only, web UI off | `lib.rs` `spawn_server` |
+| 4567 | Suwayomi-Server (manga), started by Imu with its bundled Java runtime (`runtime/jre` in the install), localhost only, web UI off | `lib.rs` `spawn_server` |
 | 4568 | SFW proxy: serves a repo index with NSFW-rated extensions removed | `sfw.rs` |
 | 4569 | Torrent stream server (token-protected) | `torrent.rs` |
 | 4570 | Audio-fix server: ffmpeg output as fragmented MP4 (token-protected) | `audiofix.rs` |
 
-If something already listens on 4567 (for example a Suwayomi you run yourself), Imu's copy fails to
-bind and exits, and the UI talks to the existing server.
+These are the usual ports. Windows can reserve them (Hyper-V/WSL/Docker claim blocks of the dynamic
+port range at boot, and some PCs start that range at 1024), so each falls back to the same port
++20000, then +30000, then any free port (`lib.rs` `listen`, `manga_port`). The UI gets the chosen
+ports from the `ports` command, and SFW repos saved with an older filter port are moved to the new
+one at startup (`api.fixStores`).
+
+If something already listens on the manga port (for example a Suwayomi you run yourself), Imu's copy
+fails to bind and exits, and the UI talks to the existing server.
 
 ## Front end
 

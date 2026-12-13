@@ -163,13 +163,15 @@
 <style>
   .home { padding-bottom: 28px; }
   .section { margin-bottom: 14px; }
-  .section header { display: flex; align-items: baseline; gap: 10px; padding: 0 28px 10px; }
-  h2 { margin: 0; font-size: 16px; font-weight: 600; }
-  header .muted { font-size: 12px; }
+  /* One line at any width: the title and "See all" keep their size, the source name gives way. */
+  .section header { display: flex; align-items: baseline; gap: 10px; padding: 0 var(--gutter) 10px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; flex: none; }
+  header .muted { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .all { flex: none; white-space: nowrap; }
   .grow { flex: 1; }
-  .pad { padding: 4px 28px 14px; font-size: 13px; }
+  .pad { padding: 4px var(--gutter) 14px; font-size: 13px; }
 
-  .row { display: flex; gap: 14px; overflow-x: auto; padding: 2px 28px 12px; scroll-snap-type: x proximity; scroll-padding-inline: 28px; }
+  .row { display: flex; gap: 14px; overflow-x: auto; padding: 2px var(--gutter) 12px; scroll-snap-type: x proximity; scroll-padding-inline: var(--gutter); }
   .row::-webkit-scrollbar { height: 8px; }
   .row::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
 
@@ -186,6 +188,7 @@
   }
   .x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   .item:hover .x, .x:focus-visible { opacity: 1; }
+  @media (hover: none) { .x { opacity: 1; } } /* touch: no hover to reveal it */
   .x:hover { background: var(--danger); }
   .poster {
     position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden;

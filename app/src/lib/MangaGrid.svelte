@@ -72,7 +72,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover-w, 150px), 1fr));
     gap: 22px 18px;
-    padding: 4px 28px 28px;
+    padding: 4px var(--gutter) 28px;
   }
   .card { cursor: pointer; display: flex; flex-direction: column; gap: 8px; min-width: 0; outline: none; }
   .cover {
@@ -119,6 +119,7 @@
     transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s;
   }
   .card:hover .send, .card:focus-within .send, .send.open { opacity: 1; transform: translate(-50%, 0); }
+  @media (hover: none) { .send { opacity: 1; transform: translate(-50%, 0); } }
   .send:hover, .send.open { background: rgba(18, 18, 24, 0.62); }
   .send svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 

@@ -76,6 +76,10 @@ pub fn installed(root: &Path, id: &str) -> Result<bool, String> {
 }
 
 pub fn install(root: &Path, id: &str) -> Result<(), String> {
+    // Upscaling and the ffmpeg audio fix are Windows builds; on Android, Media3 decodes the audio.
+    if cfg!(target_os = "android") {
+        return Err("Modules are desktop-only.".into());
+    }
     let m = find(id)?;
     let mut zip = Vec::new();
     ureq::get(m.url)

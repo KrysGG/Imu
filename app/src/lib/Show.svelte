@@ -150,7 +150,7 @@
     opacity: var(--hero-opacity);
   }
   .backbtn { position: relative; margin: 14px 0 0 18px; }
-  .hero-inner { position: relative; display: flex; gap: 28px; padding: 14px 28px 28px; }
+  .hero-inner { position: relative; display: flex; gap: 28px; padding: 14px var(--gutter) 28px; }
   .cover {
     width: 200px; flex: none; aspect-ratio: 2 / 3; align-self: flex-start;
     border-radius: var(--radius); overflow: hidden;
@@ -165,7 +165,7 @@
   .genres span { font-size: 12px; padding: 2px 10px; border-radius: 20px; background: var(--chip); }
   .desc { color: color-mix(in srgb, var(--text) 82%, transparent); white-space: pre-line; max-width: 820px; margin: 6px 0 0; user-select: text; }
 
-  .eps { padding: 20px 28px 40px; display: flex; flex-direction: column; gap: 4px; }
+  .eps { padding: 20px var(--gutter) 40px; display: flex; flex-direction: column; gap: 4px; }
   .ep-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
   .sort {
     display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto;
@@ -194,4 +194,8 @@
   .ep.done .ep-name { color: var(--faint); }
   .ep-sub { font-size: 12px; color: var(--faint); }
   .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* Phone width: cover above the details, so the title gets the full width. */
+  @media (max-width: 599px) {
+    .hero-inner { flex-direction: column; gap: 16px; }
+  }
 </style>

@@ -7,6 +7,7 @@
 
 # The Suwayomi server jar is downloaded by tools/get-server.ps1 (too big for git)
 /server/*.jar
+/server/jre/
 
 # Machine-specific build settings (see "Build output location" in README.md)
 /app/src-tauri/.cargo/config.toml

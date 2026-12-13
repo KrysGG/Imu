@@ -63,12 +63,13 @@ Requirements:
 - Windows 10 or 11 (WebView2 is built in)
 - [Node.js](https://nodejs.org) 22 or newer
 - [Rust](https://rustup.rs) (stable) with the MSVC toolchain
-- [Java 21](https://adoptium.net) on `PATH` (runs the manga server)
+- [JDK 21](https://adoptium.net) on `PATH`, to build the Java runtime Imu bundles for the manga server
+  (users of the installer need no Java)
 
 ```powershell
 git clone https://github.com/KrysGG/Imu.git
 cd Imu
-powershell -ExecutionPolicy Bypass -File tools\get-server.ps1   # downloads and checks the server jar
+powershell -ExecutionPolicy Bypass -File tools\get-server.ps1   # server jar + bundled Java runtime
 cd app
 npm install
 npm run tauri dev
@@ -102,7 +103,8 @@ npm run tauri build -- --bundles nsis
 The installer is written to `<target-dir>/release/bundle/nsis/Imu_<version>_x64-setup.exe`. Bump the
 version in `app/src-tauri/tauri.conf.json` (and `Cargo.toml`, `package.json`) for each release.
 
-Installed copies still need Java 21 on `PATH` for the manga side.
+The installer carries its own trimmed Java runtime (built into `server/jre` by `tools\get-server.ps1`),
+so installed copies need no Java. Run that script before building.
 
 ## Project layout
 

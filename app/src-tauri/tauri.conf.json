@@ -30,7 +30,8 @@
     "active": true,
     "targets": ["nsis"],
     "resources": {
-      "../../server/Suwayomi-Server-v2.4.2373.jar": "server/suwayomi.jar"
+      "../../server/Suwayomi-Server-v2.4.2373.jar": "server/suwayomi.jar",
+      "../../server/jre/": "runtime/jre/"
     },
     "icon": [
       "icons/32x32.png",

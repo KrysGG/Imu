@@ -53,6 +53,7 @@ struct Playing {
 pub struct Torrents {
     dir: PathBuf,
     token: String,
+    port: u16,
     generation: AtomicU64,
     session: tokio::sync::Mutex<Option<Arc<Session>>>,
     playing: Mutex<Option<Playing>>,
@@ -80,16 +81,23 @@ impl Torrents {
         let _ = std::fs::remove_dir_all(&dir);
         let mut key = [0u8; 16];
         getrandom::fill(&mut key).expect("OS random number generator");
+        let listening = crate::listen(PORT);
         let this = Arc::new(Self {
             dir,
             token: key.iter().map(|b| format!("{b:02x}")).collect(),
+            port: listening.as_ref().map_or(PORT, |l| l.1),
             generation: AtomicU64::new(0),
             session: Default::default(),
             playing: Mutex::new(None),
             idle_since: Mutex::new(Instant::now()),
         });
-        let t = this.clone();
-        std::thread::spawn(move || serve(t));
+        match listening {
+            Some((server, _)) => {
+                let t = this.clone();
+                std::thread::spawn(move || serve(server, t));
+            }
+            None => eprintln!("torrent stream: no free port"),
+        }
         let t = this.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(60));
@@ -182,7 +190,7 @@ impl Torrents {
         }
         Ok(Started {
             id: my,
-            url: format!("http://127.0.0.1:{PORT}/{}/{my}", self.token),
+            url: format!("http://127.0.0.1:{}/{}/{my}", self.port, self.token),
             name: files[file].0.clone(),
             size: files[file].1,
         })
@@ -317,11 +325,7 @@ fn encode(s: &str) -> String {
 }
 
 /// GET /<token>/<stream id> with Range support, for the <video> element.
-fn serve(t: Arc<Torrents>) {
-    let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
-        Ok(s) => s,
-        Err(e) => return eprintln!("torrent stream: cannot listen on {PORT}: {e}"),
-    };
+fn serve(server: tiny_http::Server, t: Arc<Torrents>) {
     for req in server.incoming_requests() {
         let t = t.clone();
         // One thread per request: the player keeps one long read open and seeks with others.
@@ -461,7 +465,7 @@ mod tests {
         assert_eq!(head.len(), 65536);
         assert_eq!(&head[4..8], b"ftyp", "an MP4 file starts with an ftyp box");
 
-        let wrong = format!("http://127.0.0.1:{PORT}/{}/{}", "0".repeat(32), s.id);
+        let wrong = format!("http://127.0.0.1:{}/{}/{}", t.port, "0".repeat(32), s.id);
         assert!(ureq::get(&wrong).call().is_err(), "a wrong token must get nothing");
 
         block_on(t.stop(Some(s.id)));

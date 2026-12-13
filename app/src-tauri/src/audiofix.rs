@@ -4,6 +4,8 @@
 //! runs the ffmpeg module on that stream: video copied untouched, audio converted to AAC (same
 //! channel layout), sent back as fragmented MP4 that the <video> element plays as it arrives.
 //!
+//! The same module reads subtitle tracks out of a video (`sub_start` / `sub_text`) for the player.
+//!
 //! Safety: ffmpeg is the pinned module (checksum checked before first use), started without a
 //! shell or window, given only http(s) sources (no local files: protocol whitelist), and writes
 //! nothing to disk (output goes straight to the player). One conversion runs at a time; it stops
@@ -27,27 +29,38 @@ pub const PORT: u16 = 4580;
 
 pub struct AudioFix {
     token: String,
+    port: u16,
     /// Where the module lives; the exe is checked against its pin once, then trusted.
     root: PathBuf,
     checked: Mutex<Option<PathBuf>>,
     current: Mutex<Option<Arc<Mutex<Child>>>>,
     /// Where the running conversion really starts in the video (seconds), read from its first fragment.
     first: Arc<Mutex<Option<f64>>>,
+    /// The subtitle track being read out of the video, and the WebVTT text so far.
+    sub: Mutex<Option<(Child, Arc<Mutex<String>>)>>,
 }
 
 impl AudioFix {
     pub fn new(root: PathBuf) -> Arc<Self> {
         let mut key = [0u8; 16];
         getrandom::fill(&mut key).expect("OS random number generator");
+        let listening = crate::listen(PORT);
         let this = Arc::new(Self {
             token: key.iter().map(|b| format!("{b:02x}")).collect(),
+            port: listening.as_ref().map_or(PORT, |l| l.1),
             root,
             checked: Mutex::new(None),
             current: Mutex::new(None),
             first: Default::default(),
+            sub: Mutex::new(None),
         });
-        let t = this.clone();
-        std::thread::spawn(move || serve(t));
+        match listening {
+            Some((server, _)) => {
+                let t = this.clone();
+                std::thread::spawn(move || serve(server, t));
+            }
+            None => eprintln!("audio fix: no free port"),
+        }
         // Check the exe now, so the first video doesn't wait for it to be hashed.
         let t = this.clone();
         std::thread::spawn(move || drop(t.ffmpeg()));
@@ -57,7 +70,7 @@ impl AudioFix {
     /// The URL prefix the player adds `?src=…&t=…` to, once the module is installed and intact.
     pub fn base(&self) -> Result<String, String> {
         self.ffmpeg()?;
-        Ok(format!("http://127.0.0.1:{PORT}/{}/fix", self.token))
+        Ok(format!("http://127.0.0.1:{}/{}/fix", self.port, self.token))
     }
 
     fn ffmpeg(&self) -> Result<PathBuf, String> {
@@ -76,6 +89,71 @@ impl AudioFix {
     pub fn stop(&self) {
         if let Some(c) = self.current.lock().unwrap().take() {
             let _ = c.lock().unwrap().kill();
+        }
+    }
+
+    /// Starts reading subtitle track `track` (ffmpeg's `0:s:<n>`) out of the video from `t`
+    /// seconds on, as WebVTT with the file's own timestamps. ffmpeg reads ahead of playback, so
+    /// cues arrive before they're due; a torrent isn't downloaded whole first.
+    pub fn sub_start(&self, src: &str, t: f64, track: u32) -> Result<(), String> {
+        if !web_source(src) || !t.is_finite() || t < 0.0 || track >= 64 {
+            return Err("bad subtitle request".into());
+        }
+        let mut cmd = Command::new(self.ffmpeg()?);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            .args(["-protocol_whitelist", "http,https,tcp,tls"])
+            .args(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5"])
+            .args(["-ss", &format!("{t:.3}"), "-copyts", "-i", src])
+            .args(["-map", &format!("0:s:{track}"), "-c:s", "webvtt", "-f", "webvtt", "-flush_packets", "1", "pipe:1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        self.sub_stop();
+        let mut child = cmd.spawn().map_err(|e| format!("ffmpeg didn't start: {e}"))?;
+        let mut out = child.stdout.take().ok_or("no ffmpeg output")?;
+        let text = Arc::new(Mutex::new(String::new()));
+        let into = text.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16 << 10];
+            let mut pending = Vec::new(); // a UTF-8 character can be split between reads
+            while let Ok(n @ 1..) = out.read(&mut buf) {
+                pending.extend_from_slice(&buf[..n]);
+                let ok = match std::str::from_utf8(&pending) {
+                    Ok(_) => pending.len(),
+                    Err(e) => e.valid_up_to(),
+                };
+                into.lock().unwrap().push_str(&String::from_utf8_lossy(&pending[..ok]));
+                pending.drain(..ok);
+            }
+            // ffmpeg is done: the last cue has no blank line after it, so end it here.
+            let mut t = into.lock().unwrap();
+            if !t.is_empty() && !t.ends_with("\n\n") {
+                let end = if t.ends_with('\n') { "\n" } else { "\n\n" };
+                t.push_str(end);
+            }
+        });
+        *self.sub.lock().unwrap() = Some((child, text));
+        Ok(())
+    }
+
+    /// The complete cues read since byte `from` (the previous call's end), and where this one ends.
+    pub fn sub_text(&self, from: usize) -> (String, usize) {
+        let Some((_, text)) = &*self.sub.lock().unwrap() else { return (String::new(), from) };
+        let text = text.lock().unwrap();
+        let tail = text.get(from..).unwrap_or("");
+        // Only whole cues: up to the last blank line (the one after it may still be arriving).
+        let end = tail.rfind("\n\n").map_or(0, |i| i + 2);
+        (tail[..end].to_string(), from + end)
+    }
+
+    pub fn sub_stop(&self) {
+        if let Some((mut c, _)) = self.sub.lock().unwrap().take() {
+            let _ = c.kill();
         }
     }
 
@@ -232,10 +310,21 @@ pub struct Track {
     atmos: bool,
 }
 
+#[derive(serde::Serialize, Debug, PartialEq, Default)]
+pub struct SubTrack {
+    lang: String,
+    codec: String,
+    title: String,
+    /// Text subtitles can be shown; picture ones (PGS, VobSub) can't be turned into text.
+    text: bool,
+}
+
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub struct Probe {
     /// Every audio track, in the file's order (the order the player's audio menu uses too).
     audio: Vec<Track>,
+    /// Every subtitle track inside the file, in its order (ffmpeg's `0:s:<n>`).
+    subs: Vec<SubTrack>,
     /// The picture is PQ (HDR10 / Dolby Vision base) or HLG.
     hdr: bool,
     duration: Option<f64>,
@@ -243,20 +332,35 @@ pub struct Probe {
 
 fn parse_probe(dump: &str) -> Probe {
     const UNDECODABLE: &[&str] = &["ac3", "eac3", "dts", "truehd", "mlp"];
+    const TEXT_SUBS: &[&str] = &["subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"];
     // "  Stream #0:1(jpn): Audio: eac3 (…), …" then its "    Metadata:" lines ("      title : …").
     let mut audio: Vec<Track> = Vec::new();
-    let mut in_audio = false;
+    let mut subs: Vec<SubTrack> = Vec::new();
+    #[derive(PartialEq)]
+    enum In {
+        Other,
+        Audio,
+        Sub,
+    }
+    let mut in_ = In::Other;
+    let first = |s: &str| s.split([' ', ',']).next().unwrap_or("").to_string();
+    let lang = |head: &str| head.rsplit_once('(').and_then(|(_, x)| x.strip_suffix(')')).unwrap_or("").to_string();
     for l in dump.lines() {
         if let Some((head, a)) = l.split_once(": Audio: ") {
-            let codec = a.split([' ', ',']).next().unwrap_or("").to_string();
-            let lang = head.rsplit_once('(').and_then(|(_, x)| x.strip_suffix(')')).unwrap_or("").to_string();
-            audio.push(Track { fix: UNDECODABLE.contains(&codec.as_str()), atmos: a.contains("Atmos"), lang, codec, title: String::new() });
-            in_audio = true;
+            let codec = first(a);
+            audio.push(Track { fix: UNDECODABLE.contains(&codec.as_str()), atmos: a.contains("Atmos"), lang: lang(head), codec, title: String::new() });
+            in_ = In::Audio;
+        } else if let Some((head, s)) = l.split_once(": Subtitle: ") {
+            let codec = first(s);
+            subs.push(SubTrack { text: TEXT_SUBS.contains(&codec.as_str()), lang: lang(head), codec, title: String::new() });
+            in_ = In::Sub;
         } else if l.trim_start().starts_with("Stream #") {
-            in_audio = false;
-        } else if let (true, Some((k, v))) = (in_audio, l.split_once(':')) {
-            if k.trim() == "title" {
-                audio.last_mut().unwrap().title = v.trim().to_string();
+            in_ = In::Other;
+        } else if let Some((_, v)) = l.split_once(':').filter(|(k, _)| k.trim() == "title") {
+            match in_ {
+                In::Audio => audio.last_mut().unwrap().title = v.trim().to_string(),
+                In::Sub => subs.last_mut().unwrap().title = v.trim().to_string(),
+                In::Other => {}
             }
         }
     }
@@ -268,6 +372,7 @@ fn parse_probe(dump: &str) -> Probe {
     });
     Probe {
         audio,
+        subs,
         hdr: video.contains("smpte2084") || video.contains("arib-std-b67"),
         duration,
     }
@@ -314,11 +419,7 @@ fn parse(query: &str) -> Option<(String, f64, u32)> {
     Some((src, t, a))
 }
 
-fn serve(f: Arc<AudioFix>) {
-    let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
-        Ok(s) => s,
-        Err(e) => return eprintln!("audio fix: cannot listen on {PORT}: {e}"),
-    };
+fn serve(server: tiny_http::Server, f: Arc<AudioFix>) {
     let prefix = format!("/{}/fix?", f.token);
     for req in server.incoming_requests() {
         let f = f.clone();
@@ -369,6 +470,48 @@ mod tests {
         assert_eq!((p.audio[1].lang.as_str(), p.audio[1].fix, p.audio[1].title.as_str()), ("eng", true, "English Dub"));
         assert!(parse_probe("  Stream #0:1: Audio: dts (DTS-HD MA), 48000 Hz, 7.1").audio[0].fix);
         assert!(parse_probe("garbage").audio.is_empty());
+        let subs = parse_probe(&format!(
+            "{dump}\n  Stream #0:4(eng): Subtitle: ass (default)\n    Metadata:\n      title           : Full Subs\n  Stream #0:5(jpn): Subtitle: hdmv_pgs_subtitle\n  Stream #0:6: Attachment: ttf"
+        ))
+        .subs;
+        assert_eq!(subs.len(), 3, "the dump's own subrip track, then these two; the attachment isn't one");
+        assert_eq!((subs[0].codec.as_str(), subs[0].text), ("subrip", true));
+        assert_eq!(subs[1], SubTrack { lang: "eng".into(), codec: "ass".into(), title: "Full Subs".into(), text: true });
+        assert_eq!((subs[2].lang.as_str(), subs[2].text, subs[2].title.as_str()), ("jpn", false, ""));
+    }
+
+    /// Live check against a Matroska test file (8 subtitle tracks), with the installed ffmpeg module:
+    /// IMU_MODULES=<…\com.imu.reader\modules> cargo test --lib audiofix::tests::live_subs -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs the internet and the ffmpeg module"]
+    fn live_subs() {
+        let root = PathBuf::from(std::env::var("IMU_MODULES").expect("IMU_MODULES"));
+        let f = AudioFix::new(root);
+        let src = "https://raw.githubusercontent.com/ietf-wg-cellar/matroska-test-files/master/test_files/test5.mkv";
+        let p = f.probe(src).unwrap();
+        assert_eq!(p.subs.len(), 8);
+        assert!(p.subs.iter().all(|s| s.text));
+        assert_eq!(p.subs[0].lang, "eng");
+
+        // From 20 s on: only the cues after that, with the video's own times.
+        f.sub_start(src, 20.0, 0).unwrap();
+        let (mut all, mut from) = (String::new(), 0);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let (text, next) = f.sub_text(from);
+            assert!(next >= from && text.ends_with("\n\n") || text.is_empty());
+            all.push_str(&text);
+            from = next;
+            if all.contains("Emo") {
+                break;
+            }
+        }
+        println!("{all}");
+        assert!(all.contains("00:41.626 --> 00:43.548"), "true timestamps");
+        assert!(all.contains("I'm telling you,\nEmo..."), "the file's last cue too");
+        assert!(!all.contains("colossus"), "nothing from before 20 s");
+        f.sub_stop();
+        assert_eq!(f.sub_text(0), (String::new(), 0), "stopped");
     }
 
     #[test]

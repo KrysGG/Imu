@@ -11,6 +11,7 @@
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --danger: #ff6b7a;
   --radius: 10px;
+  --gutter: 28px; /* page side padding */
   --chip: rgba(255, 255, 255, 0.08);
   --hero-dim: 0.35;
   --hero-opacity: 1;
@@ -109,21 +110,30 @@ h2 { font-size: 15px; font-weight: 600; margin: 0; }
 
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 22px 28px 14px;
+  padding: 22px var(--gutter) 14px;
 }
 .page-head .grow { flex: 1; }
+/* Phone width: the title gets its own line, the controls wrap under it instead of running off-screen. */
+@media (max-width: 599px) {
+  :root { --gutter: 16px; }
+  .page-head { flex-wrap: wrap; }
+  .page-head > h1:first-child { flex-basis: 100%; }
+  .page-head .grow { display: none; }
+  .page-head > * { margin-left: 0 !important; } /* desktop spacers would indent the wrapped row */
+}
 
 .muted { color: var(--dim); }
 .empty { color: var(--dim); text-align: center; padding: 80px 20px; }
 .notice {
-  margin: 0 28px 8px; padding: 12px 14px; font-size: 13px; line-height: 1.5; color: var(--dim);
+  margin: 0 var(--gutter) 8px; padding: 12px 14px; font-size: 13px; line-height: 1.5; color: var(--dim);
   background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .notice b { color: var(--text); font-weight: 600; }
 .notice button { margin-left: 6px; }
-.error { color: var(--danger); white-space: pre-wrap; padding: 12px 28px; }
+.error { color: var(--danger); white-space: pre-wrap; padding: 12px var(--gutter); }
 
 .spinner {
   width: 26px; height: 26px; margin: 40px auto;

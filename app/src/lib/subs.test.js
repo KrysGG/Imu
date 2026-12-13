@@ -26,3 +26,11 @@ test("language tags and encodings", () => {
   assert.equal(langKey("xyz"), "xyz");
   assert.equal(decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9])), "café"); // Windows-1252
 });
+
+test("reads ffmpeg's WebVTT (tracks inside the video), header included", () => {
+  const vtt = "WEBVTT\n\n00:41.626 --> 00:43.548\nIt is there...\n\n01:02:43.584 --> 01:02:46.665\n<i>I'm telling you,</i>\nEmo...\n\n";
+  assert.deepEqual(parseSubs(vtt), [
+    { start: 41.626, end: 43.548, text: "It is there..." },
+    { start: 3763.584, end: 3766.665, text: "I'm telling you,\nEmo..." },
+  ]);
+});

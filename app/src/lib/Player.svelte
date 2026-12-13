@@ -4,6 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onDestroy, untrack } from "svelte";
   import { back, nav } from "./nav.svelte.js";
+  import { android } from "./platform.js";
   import { settings, hdrSupport } from "./settings.svelte.js";
   import { streams, subtitles, progress, saveProgress, noteWatched } from "./stremio.js";
   import { parseSubs, cueAt, decode, langKey, langName } from "./subs.js";
@@ -226,9 +227,16 @@
   let idx = $derived(videos.findIndex((v) => v.id === videoId));
   let ep = $derived(videos[idx]);
   let nextEp = $derived(videos[idx + 1]);
+  // Text subtitle tracks inside the video file (MKV releases usually carry them), read out by the
+  // ffmpeg module. `embedded` is the track's place among the file's subtitle tracks (ffmpeg 0:s:n).
+  let embeddedSubs = $derived(
+    (probed?.subs ?? []).flatMap((s, i) =>
+      s.text ? [{ url: `embedded:${i}`, lang: s.lang, addon: s.title ? `In video · ${s.title}` : "In video", embedded: i }] : [],
+    ),
+  );
   let allSubs = $derived.by(() => {
     const seen = new Set();
-    return [...(chosen?.subtitles ?? []).map((s) => ({ ...s, addon: chosen.addon })), ...addonSubs].filter(
+    return [...embeddedSubs, ...(chosen?.subtitles ?? []).map((s) => ({ ...s, addon: chosen.addon })), ...addonSubs].filter(
       (s) => s.url && !seen.has(s.url) && seen.add(s.url),
     );
   });
@@ -388,7 +396,7 @@
     error = "";
     addonSubs = [];
     setSub(null);
-    subOff = false;
+    subOff = subPicked = false;
     subDelay = 0;
     introGone = false;
     subtitles(itemType, v).then((s) => v === videoId && (addonSubs = s));
@@ -401,13 +409,63 @@
     else menu = "streams";
   }
 
-  // Turn on the preferred language when it becomes available, unless "Off" was picked.
+  // Turn on the preferred language when it becomes available, unless "Off" was picked. A track
+  // inside the video (listed first) replaces an addon file picked automatically before the video
+  // was read: it's made for that release, so it's in sync. One you picked yourself stays.
+  let subPicked = false;
   $effect(() => {
     const want = settings.subLang;
-    if (!want || sub || subOff) return;
+    if (!want || subOff) return;
     const s = allSubs.find((x) => langKey(x.lang) === want);
-    if (s) untrack(() => setSub(s));
+    if (!s || (sub && (subPicked || sub.embedded != null || s.embedded == null))) return;
+    untrack(() => setSub(s));
   });
+
+  const showCues = () => {
+    subText = cueAt(cues, now() - subDelay);
+    raf = requestAnimationFrame(showCues);
+  };
+
+  // A subtitle track inside the video: ffmpeg reads it from a little before where playback is, and
+  // whole cues are picked up every second. Playback that moves outside what has been read (a seek,
+  // the resume jump) restarts the reading there; cues already read are kept.
+  let subPoll = null;
+  async function readEmbedded(s, mine) {
+    let from = 0;
+    let at = -1; // where the current reading started (seconds)
+    let restarted = 0;
+    const seen = new Set();
+    const restart = async () => {
+      at = Math.max(0, now() - 5);
+      from = 0;
+      restarted = Date.now();
+      await invoke("sub_start", { src: srcUrl, t: at, track: s.embedded });
+    };
+    const poll = async () => {
+      if (mine !== subPicks) return;
+      const latest = cues.length ? cues[cues.length - 1].start : at;
+      const p = now();
+      // Back before the start, or well past the last cue read (ffmpeg hasn't got there): read from here.
+      if (p < at - 1 || (p > Math.max(latest, at) + 90 && Date.now() - restarted > 20000)) await restart();
+      const [text, next] = await invoke("sub_text", { from });
+      if (mine !== subPicks) return;
+      from = next;
+      const fresh = parseSubs(text).filter((c) => !seen.has(`${c.start}|${c.text}`) && seen.add(`${c.start}|${c.text}`));
+      if (fresh.length) cues = [...cues, ...fresh].sort((x, y) => x.start - y.start);
+    };
+    try {
+      await restart();
+      showCues();
+      subPoll = setInterval(() => poll().catch(() => {}), 1000);
+    } catch (e) {
+      if (mine === subPicks) subError = `Couldn't read that subtitle (${e}). Try another.`;
+    }
+  }
+  function stopEmbedded() {
+    clearInterval(subPoll);
+    if (subPoll != null) invoke("sub_stop").catch(() => {});
+    subPoll = null;
+  }
 
   async function setSub(s) {
     const mine = ++subPicks;
@@ -416,7 +474,9 @@
     subText = "";
     subError = "";
     cancelAnimationFrame(raf);
+    stopEmbedded();
     if (!s) return;
+    if (s.embedded != null) return readEmbedded(s, mine);
     try {
       const r = await fetch(s.url);
       if (!r.ok) throw new Error(`${r.status}`);
@@ -424,11 +484,7 @@
       if (mine !== subPicks) return;
       if (!parsed.length) throw new Error("no cues");
       cues = parsed;
-      const frame = () => {
-        subText = cueAt(cues, now() - subDelay);
-        raf = requestAnimationFrame(frame);
-      };
-      frame();
+      showCues();
     } catch (e) {
       if (mine === subPicks) subError = `Couldn't load that subtitle (${e.message}). Try another.`;
     }
@@ -436,12 +492,17 @@
 
   function pickSub(s) {
     subOff = !s;
+    subPicked = true;
     if (s) settings.subLang = langKey(s.lang);
     setSub(s);
   }
 
   function detach() {
     checkAt = null;
+    // A track inside the old stream means nothing for the next one; the preferred language is
+    // picked again from whatever the next stream and the addons have.
+    if (sub?.embedded != null) setSub(null);
+    stopEmbedded();
     if (playing && now() > 5) saveProgress(playing, now(), total());
     if (fixOff != null) invoke("audio_fix_stop").catch(() => {});
     clearTimeout(fixTimer);
@@ -869,6 +930,8 @@
       <span class="time">{clock(t)} <i>/</i> {clock(dur)}</span>
       <span class="grow"></span>
 
+      <!-- AI upscaling is desktop-only (docs/ANDROID.md). -->
+      {#if !android}
       <div class="menu-wrap">
         <button class="icon" class:on={menu === "enhance"} class:lit={settings.upscale && upReady} onclick={() => (menu = menu === "enhance" ? null : "enhance")} aria-label="Enhance" title="AI upscaling (U)">
           {@render icon("M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z")}
@@ -921,6 +984,7 @@
           </div>
         {/if}
       </div>
+      {/if}
 
       {#if audio.length > 1}
         <div class="menu-wrap">
@@ -960,9 +1024,14 @@
               {/each}
             {:else}
               <div class="empty-note">
-                No subtitles from your addons for this episode. Subtitle addons (e.g. OpenSubtitles) add them.
+                No subtitles for this episode, from your addons or inside the video. Subtitle addons (e.g. OpenSubtitles) add them.
               </div>
             {/each}
+            {#if !fixBase && native && !android}
+              <div class="empty-note">Install the "Audio fix (ffmpeg)" module in Settings → Modules to use subtitles inside videos too.</div>
+            {:else if probed?.subs?.some((s) => !s.text)}
+              <div class="empty-note">This video also has picture subtitles (PGS / VobSub), which Imu can't show.</div>
+            {/if}
             {#if subError}<div class="err">{subError}</div>{/if}
             {#if sub}
               <div class="pop-head">Timing</div>
@@ -1016,7 +1085,7 @@
                 <span class="from">{s.addon}{#if isHdr(s)}<span class="hdr">HDR</span>{:else if dvOnly(s)}<span class="hdr">DV</span>{/if}</span>
                 {#each lines(s) as l}<span>{l}</span>{/each}
                 {#if !playable(s)}<span class="why">{why(s)}</span>
-                {:else if risk(s) >= 2}<span class="why">Dolby / DTS audio · may have no sound (install Audio fix in Settings → Modules)</span>
+                {:else if risk(s) >= 2}<span class="why">Dolby / DTS audio · may have no sound{android ? "" : " (install Audio fix in Settings → Modules)"}</span>
                 {:else if dvOnly(s)}<span class="why">Dolby Vision only · colours may be wrong</span>
                 {:else if risk(s)}<span class="why">HEVC video · may not play</span>{/if}
               </button>
@@ -1099,7 +1168,7 @@
   .title span { font-size: 13px; color: rgba(255, 255, 255, 0.65); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .bottom {
-    position: absolute; left: 0; right: 0; bottom: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; /* menus above the subtitles */
     padding: 40px 18px 12px;
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
   }
@@ -1161,6 +1230,7 @@
     transition: bottom 0.3s ease;
   }
   .player:not(.idle) .subtitle { bottom: 110px; }
+  .player:has(.skip) .subtitle { bottom: 170px; } /* clear the Skip intro button */
   .subtitle span {
     white-space: pre-line; line-height: 1.3; font-weight: 600;
     padding: 0.15em 0.5em; border-radius: 6px; background: rgba(0, 0, 0, 0.55);
@@ -1212,7 +1282,7 @@
 
   .stream {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-    text-align: left; white-space: pre-wrap; font-size: 12px; line-height: 1.35;
+    text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.35;
     color: rgba(255, 255, 255, 0.85); background: none; border: 1px solid transparent;
     padding: 8px 10px; border-radius: 10px;
   }

@@ -29,6 +29,9 @@ getrandom = "0.3"
 sha2 = "0.11.3"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_JobObjects"] }
+
 
 # Hashing (module checks) is unbearably slow unoptimised; dev builds optimise just this crate.
 [profile.dev.package.sha2]
