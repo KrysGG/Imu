@@ -412,6 +412,15 @@
 
   // ---- long strip ----
   let strip = $state();
+  // Tap a page: bottom third scrolls down, top third up, the middle shows or hides the menu.
+  function stripTap(e) {
+    if (e.target.tagName !== "IMG") return;
+    const r = strip.getBoundingClientRect();
+    const y = (e.clientY - r.top) / r.height;
+    if (y > 2 / 3) next();
+    else if (y < 1 / 3) prev();
+    else ui = !ui;
+  }
   // Pinch zooms the strip in and out by changing its width (the same setting as in Settings),
   // keeping the point between the fingers in place.
   function pinch(node) {
@@ -458,7 +467,13 @@
   loadChapter(chapterId);
   setTimeout(() => (ui = false), 2500);
 
+  // Android: volume down/up page forward/back (MainActivity sends them while this is open).
+  window.imuVolume = (d) => (d > 0 ? next() : prev());
+  window.ImuManga?.volumeKeys?.(true);
+
   onDestroy(() => {
+    window.ImuManga?.volumeKeys?.(false);
+    delete window.imuVolume;
     flush();
     cancelAnimationFrame(raf);
     clearImages();
@@ -480,7 +495,7 @@
     ></canvas>
     {#if !loading && !curReady && !error}<div class="center"><div class="spinner"></div></div>{/if}
   {:else}
-    <div class="strip scroll" bind:this={strip} use:pinch>
+    <div class="strip scroll" bind:this={strip} use:pinch onclick={stripTap} role="presentation">
       {#each pages as p, i (p)}
         <img
           src={p}

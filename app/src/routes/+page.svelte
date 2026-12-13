@@ -2,7 +2,7 @@
   import "../app.css";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api } from "$lib/api.js";
-  import { nav, go, back } from "$lib/nav.svelte.js";
+  import { nav, go, back, prevTab } from "$lib/nav.svelte.js";
   import Home from "$lib/Home.svelte";
   import Setup from "$lib/Setup.svelte";
   import Library from "$lib/Library.svelte";
@@ -82,6 +82,12 @@
     // In fullscreen, Escape only leaves fullscreen.
     if (e.key === "Escape" && nav.stack.length && !document.fullscreenElement && document.activeElement?.tagName !== "INPUT") back();
   }
+  // Android back button (MainActivity): close the top page, else the tab before; false lets it leave.
+  if (android)
+    window.imuBack = () => {
+      if (nav.stack.length) return back(), true;
+      return prevTab();
+    };
   // Mouse "back" side button.
   // No browser right-click menu (Back, Refresh, Print…): Imu isn't a web page. Text fields keep it
   // for cut/copy/paste; in dev, Shift+right-click still opens it for Inspect.

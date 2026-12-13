@@ -47,6 +47,7 @@
       if (target === "remove") {
         await api.setInLibrary(m.id, false);
       } else {
+        if (!m.inLibrary) await api.setInLibrary(m.id, true); // read, not yet added (Android's Recent)
         const ids = shelves.map((s) => s.id);
         // A title sits on one shelf at a time.
         await api.setCategories(m.id, target == null ? [] : [target], ids.filter((id) => id !== target));

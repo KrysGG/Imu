@@ -1,13 +1,18 @@
 package com.imu.reader
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import com.imu.reader.manga.MangaServer
 import kotlin.concurrent.thread
 
 class MainActivity : TauriActivity() {
+  private var web: WebView? = null
+  @Volatile private var volumeKeys = false // set by the reader while it is open
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -20,6 +25,30 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(object {
       @JavascriptInterface fun port() = MangaServer.get(app).listeningPort
       @JavascriptInterface fun token() = MangaServer.get(app).token
+      @JavascriptInterface fun volumeKeys(on: Boolean) { volumeKeys = on }
     }, "ImuManga")
+    web = webView
+
+    // Back steps back inside Imu (page, then Home) instead of closing it; at Home it leaves Imu
+    // running in the background, like the home button. Added after Wry's, so it runs first.
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        webView.evaluateJavascript("window.imuBack ? window.imuBack() : false") { handled ->
+          if (handled != "true") moveTaskToBack(true)
+        }
+      }
+    })
+  }
+
+  /** In the reader, volume down/up turn the page (or scroll the strip) instead of the volume. */
+  override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+    val dir = when (e.keyCode) {
+      KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+      KeyEvent.KEYCODE_VOLUME_UP -> -1
+      else -> 0
+    }
+    if (dir == 0 || !volumeKeys) return super.dispatchKeyEvent(e)
+    if (e.action == KeyEvent.ACTION_DOWN) web?.evaluateJavascript("window.imuVolume && window.imuVolume($dir)", null)
+    return true
   }
 }

@@ -93,7 +93,9 @@ class MangaServer private constructor(app: Application) : NanoHTTPD("127.0.0.1",
         fun str(i: Int) = a.getOrNull(i)?.jsonPrimitive?.contentOrNull
         return when (name) {
             "ping" -> buildJsonObject { putJsonObject("aboutServer") { put("version", "imu-android") } }
-            "library" -> store.read { JsonArray(mangas.filter { it.inLibrary }.sortedBy { it.title.lowercase() }.map { card(it) }) }
+            // Library titles, plus anything opened in the reader, so Recent works as reading history.
+            // ponytail: scans chapters per manga; index read manga if the library grows large.
+            "library" -> store.read { JsonArray(mangas.filter { m -> m.inLibrary || chapters.any { it.manga == m.id && it.lastReadAt > 0 } }.sortedBy { it.title.lowercase() }.map { card(it) }) }
             "categories" -> store.read { JsonArray(categories.map { cat(it) }) }
             "createCategory" -> store.edit { Category(newId(), str(0)!!).also { categories += it }.let { cat(it) } }
             "setCategories" -> store.edit {
